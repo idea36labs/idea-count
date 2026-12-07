@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../widgets/counter_button.dart';
 import '../widgets/counter_display.dart';
 import '../widgets/reset_confirmation_dialog.dart';
