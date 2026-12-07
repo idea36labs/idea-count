@@ -1,9 +1,14 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../widgets/counter_button.dart';
 import '../widgets/counter_display.dart';
 import '../widgets/reset_confirmation_dialog.dart';
 import '../services/i_counter_storage.dart';
 import '../services/i_sound_service.dart';
+import '../utils/accelerated_repeat_controller.dart';
+import '../utils/rate_limiter.dart';
 
 /// Main screen of Idea Count.
 ///
@@ -42,8 +47,16 @@ class CounterPage extends StatefulWidget {
 class _CounterPageState extends State<CounterPage> {
   static const int _kMinCount = 0;
   static const int _kMaxCount = 9999;
+  static const Duration _kRepeatFeedbackInterval = Duration(milliseconds: 90);
+
+  final AcceleratedRepeatController _repeatController =
+      AcceleratedRepeatController();
+  final RateLimiter _repeatFeedbackLimiter = RateLimiter(
+    minInterval: _kRepeatFeedbackInterval,
+  );
 
   int _count = 0;
+  bool _hasUnsavedRepeatChanges = false;
 
   @override
   void initState() {
@@ -53,6 +66,8 @@ class _CounterPageState extends State<CounterPage> {
 
   @override
   void dispose() {
+    _stopRepeat();
+    _repeatController.dispose();
     widget.soundService.dispose();
     super.dispose();
   }
@@ -70,24 +85,89 @@ class _CounterPageState extends State<CounterPage> {
     await widget.storageService.saveCounter(value);
   }
 
-  void _increment() {
-    if (_count >= _kMaxCount) return;
-    final newCount = _count + 1;
+  bool _stepCounter(
+    int delta, {
+    required bool persist,
+    required bool playFeedback,
+  }) {
+    if (!mounted) return false;
+    final newCount = (_count + delta).clamp(_kMinCount, _kMaxCount);
+    if (newCount == _count) return false;
+
     setState(() => _count = newCount);
-    _saveCounter(newCount);
-    widget.soundService.playIncrement();
+    if (persist) {
+      _saveCounter(newCount);
+    }
+    if (playFeedback) {
+      if (delta > 0) {
+        widget.soundService.playIncrement();
+      } else {
+        widget.soundService.playDecrement();
+      }
+    }
+    return true;
   }
 
-  void _decrement() {
-    if (_count > 0) {
-      final newCount = _count - 1;
-      setState(() => _count = newCount);
-      _saveCounter(newCount);
-      widget.soundService.playDecrement();
+  void _increment() => _stepCounter(1, persist: true, playFeedback: true);
+
+  void _decrement() => _stepCounter(-1, persist: true, playFeedback: true);
+
+  void _startIncrementRepeat() => _startRepeat(1);
+
+  void _startDecrementRepeat() => _startRepeat(-1);
+
+  void _startRepeat(int delta) {
+    _repeatFeedbackLimiter.reset();
+    _repeatController.start(() {
+      final didChange = _stepCounter(delta, persist: false, playFeedback: false);
+      if (!didChange) {
+        _stopRepeat();
+        return;
+      }
+
+      _hasUnsavedRepeatChanges = true;
+      _triggerRepeatFeedback(delta);
+
+      final hitBound =
+          (delta > 0 && _count >= _kMaxCount) ||
+          (delta < 0 && _count <= _kMinCount);
+      if (hitBound) {
+        _stopRepeat();
+      }
+    });
+  }
+
+  void _triggerRepeatFeedback(int delta) {
+    unawaited(
+      _repeatFeedbackLimiter.tryRunAsync(() async {
+        final soundFuture = delta > 0
+            ? widget.soundService.playIncrement()
+            : widget.soundService.playDecrement();
+        await Future.wait<void>([
+          _safeRun(HapticFeedback.selectionClick),
+          _safeRun(() => soundFuture),
+        ]);
+      }),
+    );
+  }
+
+  Future<void> _safeRun(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (_) {}
+  }
+
+  void _stopRepeat() {
+    _repeatController.stop();
+    _repeatFeedbackLimiter.reset();
+    if (_hasUnsavedRepeatChanges) {
+      _hasUnsavedRepeatChanges = false;
+      _saveCounter(_count);
     }
   }
 
   void _showResetConfirmationDialog() {
+    _stopRepeat();
     showDialog<void>(
       context: context,
       builder: (_) => ResetConfirmationDialog(onConfirm: _reset),
@@ -95,6 +175,8 @@ class _CounterPageState extends State<CounterPage> {
   }
 
   void _reset() {
+    _repeatController.stop();
+    _hasUnsavedRepeatChanges = false;
     setState(() => _count = 0);
     _saveCounter(0);
   }
@@ -127,11 +209,18 @@ class _CounterPageState extends State<CounterPage> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      CounterButton(icon: Icons.remove, onPressed: _decrement),
+                      CounterButton(
+                        icon: Icons.remove,
+                        onPressed: _decrement,
+                        onLongPressStart: _startDecrementRepeat,
+                        onLongPressEnd: _stopRepeat,
+                      ),
                       const SizedBox(width: 32),
                       CounterButton(
                         icon: Icons.add,
                         onPressed: _increment,
+                        onLongPressStart: _startIncrementRepeat,
+                        onLongPressEnd: _stopRepeat,
                         isPrimary: true,
                       ),
                     ],

@@ -14,6 +14,12 @@ class CounterButton extends StatelessWidget {
   /// Function executed when the user taps the button.
   final VoidCallback onPressed;
 
+  /// Optional callback executed when a long-press gesture begins.
+  final VoidCallback? onLongPressStart;
+
+  /// Optional callback executed when a long-press gesture ends or is canceled.
+  final VoidCallback? onLongPressEnd;
+
   /// Defines whether the button is the primary action.
   ///
   /// The add button (+) gets yellow highlighting.
@@ -25,6 +31,8 @@ class CounterButton extends StatelessWidget {
     super.key,
     required this.icon,
     required this.onPressed,
+    this.onLongPressStart,
+    this.onLongPressEnd,
     this.isPrimary = false,
   });
 
@@ -35,40 +43,47 @@ class CounterButton extends StatelessWidget {
       width: 110,
       height: 110,
 
-      child: ElevatedButton(
-        // Adds a light haptic feedback upon tap before executing the action.
-        onPressed: () {
-          HapticFeedback.lightImpact();
-          onPressed();
-        },
+      child: GestureDetector(
+        onLongPressStart: onLongPressStart != null
+            ? (_) => onLongPressStart!()
+            : null,
+        onLongPressEnd: onLongPressEnd != null ? (_) => onLongPressEnd!() : null,
+        onLongPressCancel: onLongPressEnd,
+        child: ElevatedButton(
+          // Adds a light haptic feedback upon tap before executing the action.
+          onPressed: () {
+            HapticFeedback.lightImpact();
+            onPressed();
+          },
 
-        // Removes the default internal padding of the button.
-        style: ElevatedButton.styleFrom(
-          padding: EdgeInsets.zero,
+          // Removes the default internal padding of the button.
+          style: ElevatedButton.styleFrom(
+            padding: EdgeInsets.zero,
 
-          // Perfectly circular button.
-          shape: const CircleBorder(),
+            // Perfectly circular button.
+            shape: const CircleBorder(),
 
-          // Defines the color according to the action type.
-          backgroundColor: isPrimary
-              ? const Color(0xFFFFC107) // Idea36 Yellow (+ button)
-              : const Color(0xFFF5F5F5), // Light Gray (- button)
+            // Defines the color according to the action type.
+            backgroundColor: isPrimary
+                ? const Color(0xFFFFC107) // Idea36 Yellow (+ button)
+                : const Color(0xFFF5F5F5), // Light Gray (- button)
 
-          // Removes strong shadow to maintain a minimalist style.
-          elevation: 0,
+            // Removes strong shadow to maintain a minimalist style.
+            elevation: 0,
 
-          // Defines the visual behavior during the tap.
-          overlayColor: Colors.black12,
-        ),
+            // Defines the visual behavior during the tap.
+            overlayColor: Colors.black12,
+          ),
 
-        child: Icon(
-          icon,
+          child: Icon(
+            icon,
 
-          // Size of the + or - symbol.
-          size: 36,
+            // Size of the + or - symbol.
+            size: 36,
 
-          // Color of the + or - symbol.
-          color: const Color(0xFF5B4300),
+            // Color of the + or - symbol.
+            color: const Color(0xFF5B4300),
+          ),
         ),
       ),
     );

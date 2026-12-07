@@ -57,31 +57,37 @@ class _CounterDisplayState extends State<CounterDisplay>
 
   /// Executes the back-and-forth cycle of the scale animation.
   ///
-  /// Stops any in-progress animation before starting to prevent
-  /// overlapping async chains on rapid taps.
+  /// Cancels any in-progress ticker before restarting so rapid updates
+  /// never trigger a stale [AnimationController.reverse] call.
   Future<void> _triggerScale(bool isIncrement) async {
     _scaleTarget = isIncrement ? 1.08 : 0.92;
     _scaleController
       ..stop()
       ..reset();
-    await _scaleController.forward();
-
-    if (!mounted) return;
-    _scaleController.reverse();
+    try {
+      await _scaleController.forward().orCancel;
+      if (!mounted) return;
+      await _scaleController.reverse().orCancel;
+    } on TickerCanceled {
+      // Expected when a subsequent update interrupts the active animation.
+    }
   }
 
   /// Executes the back-and-forth cycle of the jump animation.
   ///
-  /// Stops any in-progress animation before starting to prevent
-  /// overlapping async chains on rapid taps.
+  /// Cancels any in-progress ticker before restarting so rapid updates
+  /// never trigger a stale [AnimationController.reverse] call.
   Future<void> _triggerJump() async {
     _jumpController
       ..stop()
       ..reset();
-    await _jumpController.forward();
-
-    if (!mounted) return;
-    _jumpController.reverse();
+    try {
+      await _jumpController.forward().orCancel;
+      if (!mounted) return;
+      await _jumpController.reverse().orCancel;
+    } on TickerCanceled {
+      // Expected when a subsequent update interrupts the active animation.
+    }
   }
 
   /// Frees GPU resources by discarding Tickers when unmounting the widget.
